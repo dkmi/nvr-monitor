@@ -1,0 +1,5 @@
+- First-time setup now requires a one-time code from the server.
+- HTTPS sessions automatically use Secure cookies, and request-origin checks distinguish HTTP from HTTPS.
+- Password changes preserve concurrent account permission updates.
+- Login and recovery rate limits release expired entries and bound memory use.
+- The update dialog shows a summary of application changes for the exact build.

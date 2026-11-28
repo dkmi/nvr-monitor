@@ -22,7 +22,23 @@ def latest_release():
     response=requests.get(API+'/commits/'+tag,headers={'Accept':'application/vnd.github+json','Cache-Control':'no-cache'},timeout=(5,15))
     response.raise_for_status();revision=response.json().get('sha')
     if not isinstance(revision,str) or not re.fullmatch('[0-9a-f]{40}',revision):raise ValueError('Invalid release commit')
-    return {'revision':revision,'tag':tag,'url':'https://github.com/'+REPOSITORY+'/releases/tag/'+tag,'published_at':r.get('published_at'),'notes':str(r.get('body',''))[:16000]}
+    return {'revision':revision,'tag':tag,'url':'https://github.com/'+REPOSITORY+'/releases/tag/'+tag,'published_at':r.get('published_at'),'notes':release_notes(revision)}
+
+def release_notes(revision):
+    # Read the update summary from the same immutable commit as the build.
+    url = f'https://raw.githubusercontent.com/{REPOSITORY}/{revision}/app/update-notes.txt'
+    try:
+        with requests.get(url, timeout=(2, 3), stream=True) as response:
+            response.raise_for_status()
+            notes = bytearray()
+            for chunk in response.iter_content(4096):
+                notes.extend(chunk[:16000 - len(notes)])
+                if len(notes) == 16000:
+                    break
+            return notes.decode('utf-8', errors='replace').strip()
+    except requests.RequestException:
+        return ''
+
 
 def needs_update(release,current=VERSION,revision=None):
     if not release:return False
