@@ -74,8 +74,9 @@ def create_app(data=None, recordings=None, cache=None, start_engine=True):
 
     def can_camera(camera_id,live=False):
         user=g.user
-        if live and user['role']=='playback':return False
-        return user['role'] in ('admin','full') or user['all_cameras'] or camera_id in user['cameras']
+        if live:
+            return user['role'] != 'playback' and (user['role'] in ('admin', 'full') or camera_id in user['cameras'])
+        return user['role'] == 'admin' or user['all_cameras'] or camera_id in user['recording_cameras']
 
     @app.before_request
     def security():
@@ -295,10 +296,13 @@ def create_app(data=None, recordings=None, cache=None, start_engine=True):
     def cameras():
         out=[]
         for c in store.cameras():
-            if not can_camera(c['id']):continue
+            can_live = can_camera(c['id'], live=True)
+            can_recordings = can_camera(c['id'])
+            if not (can_live or can_recordings):continue
             w=engine.workers.get(c['id']);listener=w.onvif if w else None
             admin = g.user['role'] == 'admin'
             visible={k:v for k,v in c.items() if k not in ('password','onvif_password','rtsp_url')} if admin else {k:c[k] for k in ('id','name','enabled')}
+            visible.update(can_live=can_live, can_recordings=can_recordings)
             visible['live_delay'] = c.get('live_delay', 0)
             if admin:
                 visible['has_rtsp_url'] = bool(c.get('rtsp_url'))

@@ -94,19 +94,27 @@ class Store:
                 key_hash TEXT
             )""")
             self.db.commit()
+            with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
+                columns = {column[1] for column in self.db.execute('PRAGMA table_info(users)')}
+                if 'recording_cameras' not in columns:
+                    self.db.execute('ALTER TABLE users ADD COLUMN recording_cameras TEXT')
             legacy=self.get('auth')
             if legacy and not self.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
                 import uuid
-                self.db.execute('INSERT INTO users VALUES (?,?,?,?,?,?,?,?)',(str(uuid.uuid4()),'admin',legacy['salt'],legacy['hash'],'admin',1,1,1))
+                self.db.execute('INSERT INTO users(id,username,salt,password_hash,role,all_cameras,enabled,version) VALUES (?,?,?,?,?,?,?,?)',(str(uuid.uuid4()),'admin',legacy['salt'],legacy['hash'],'admin',1,1,1))
                 self.db.execute("DELETE FROM settings WHERE id='auth'");self.db.commit()
 
     def user(self,user_id=None,username=None,private=False):
         with self.lock:
-            row=self.db.execute('SELECT id,username,salt,password_hash,role,all_cameras,enabled,version FROM users WHERE '+('id=?' if user_id else 'username=?'),(user_id or self.normalize_username(username),)).fetchone()
+            row=self.db.execute('SELECT id,username,salt,password_hash,role,all_cameras,enabled,version,recording_cameras FROM users WHERE '+('id=?' if user_id else 'username=?'),(user_id or self.normalize_username(username),)).fetchone()
             if not row:return None
-            out=dict(zip(('id','username','salt','password_hash','role','all_cameras','enabled','version'),row))
+            out=dict(zip(('id','username','salt','password_hash','role','all_cameras','enabled','version','recording_cameras'),row))
             out['all_cameras']=bool(out['all_cameras']);out['enabled']=bool(out['enabled'])
             out['cameras']=[r[0] for r in self.db.execute('SELECT camera_id FROM user_cameras WHERE user_id=?',(out['id'],)).fetchall()]
+            recordings = out['recording_cameras']
+            out['recording_cameras'] = (json.loads(recordings) if recordings is not None
+                                        else list(out['cameras']))
             if not private:out.pop('salt');out.pop('password_hash')
             return out
 
@@ -145,8 +153,14 @@ class Store:
             if value.get('id') and not old:raise ValueError('Unknown user')
             role='admin' if first else value.get('role','limited')
             if role not in ('admin','full','limited','playback'):raise ValueError('Invalid role')
-            enabled=bool(value.get('enabled',True));all_cameras=role in ('admin','full') or (role=='playback' and bool(value.get('all_cameras',False)))
+            enabled=bool(value.get('enabled',True));all_cameras=role == 'admin' or bool(value.get('all_cameras', False))
             cameras=sorted(set(str(uuid.UUID(c)) for c in value.get('cameras',[])))
+            if 'recording_cameras' in value:
+                recordings = sorted({str(uuid.UUID(c)) for c in value['recording_cameras']})
+            elif role == 'playback':
+                recordings = cameras
+            else:
+                recordings = old['recording_cameras'] if old else []
             if old and old['role']=='admin' and old['enabled'] and (role!='admin' or not enabled):
                 others=self.db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1 AND id!=?",(user_id,)).fetchone()[0]
                 if not others:raise ValueError('Cannot disable or demote the last administrator')
@@ -156,7 +170,7 @@ class Store:
                 salt,hashed=password_record(password)
             version=old['version']+1 if old else 1
             try:
-                self.db.execute('INSERT INTO users VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET username=excluded.username,salt=excluded.salt,password_hash=excluded.password_hash,role=excluded.role,all_cameras=excluded.all_cameras,enabled=excluded.enabled,version=excluded.version',(user_id,username,salt,hashed,role,int(all_cameras),int(enabled),version))
+                self.db.execute('INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET username=excluded.username,salt=excluded.salt,password_hash=excluded.password_hash,role=excluded.role,all_cameras=excluded.all_cameras,enabled=excluded.enabled,version=excluded.version,recording_cameras=excluded.recording_cameras',(user_id,username,salt,hashed,role,int(all_cameras),int(enabled),version,json.dumps(recordings)))
                 self.db.execute('DELETE FROM user_cameras WHERE user_id=?',(user_id,))
                 self.db.executemany('INSERT INTO user_cameras VALUES (?,?)',[(user_id,c) for c in cameras])
                 if old and (password is not None or not enabled):

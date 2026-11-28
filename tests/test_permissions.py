@@ -19,7 +19,7 @@ class PermissionsTest(unittest.TestCase):
             rid=uuid.uuid4().hex;folder=self.root/'records'/cid/cid;folder.mkdir(parents=True)
             (folder/(rid+'.mp4')).write_bytes(b'0123456789');atomic(folder/(rid+'.json'),json.dumps({'id':rid,'camera_id':cid,'camera_name':'Camera','start':1000,'duration':10,'bytes':10}).encode());self.clips.append(rid)
     def add(self,role,all_cameras=False):
-        r=self.admin.post('/api/users',json={'username':'test-'+role,'password':'viewer-password-2026','role':role,'all_cameras':all_cameras,'cameras':[self.ids[0]]},headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,200,r.json)
+        r=self.admin.post('/api/users',json={'username':'test-'+role,'password':'viewer-password-2026','role':role,'all_cameras':all_cameras or role=='full','recording_cameras':[self.ids[0]],'cameras':[self.ids[0]]},headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,200,r.json)
         client=self.app.test_client();login=client.post('/api/login',json={'username':'test-'+role,'password':'viewer-password-2026'});return client,login.json['csrf'],r.json['user']
     def test_limited_cannot_read_other_media_or_admin_data(self):
         client,csrf,user=self.add('limited');cameras=client.get('/api/cameras').json;self.assertEqual([c['id'] for c in cameras],[self.ids[0]])
@@ -31,6 +31,18 @@ class PermissionsTest(unittest.TestCase):
         self.assertEqual(len(client.get('/api/recordings').json),1)
         self.assertEqual(client.get('/recordings/'+self.clips[1]+'.mp4').status_code,404)
         response=client.get('/recordings/'+self.clips[0]+'.mp4',headers={'Range':'bytes=1-3'});self.assertEqual(response.status_code,206);response.close()
+    def test_live_and_recording_grants_are_independent(self):
+        client, _, user = self.add('limited')
+        headers = {'X-CSRF-Token': self.csrf}
+        self.admin.post('/api/users', json={**user, 'cameras': self.ids}, headers=headers)
+        client.post('/api/login', json={'username': user['username'], 'password': 'viewer-password-2026'})
+        self.assertEqual([(c['can_live'], c['can_recordings']) for c in client.get('/api/cameras').json],
+                         [(True, True), (True, False)])
+        self.assertEqual(client.get('/live/' + self.ids[1] + '/init.mp4').status_code, 404)
+        self.assertEqual(client.get('/api/recordings', query_string={'camera': self.ids[1]}).status_code, 403)
+        self.assertEqual(client.get('/recordings/' + self.clips[1] + '.mp4?download=1').status_code, 404)
+        self.assertEqual([c['id'] for c in client.get('/api/timelapse/dashboard').json], self.ids[:1])
+
     def test_full_viewer_cannot_administer(self):
         client,csrf,user=self.add('full');self.assertEqual(len(client.get('/api/cameras').json),2);self.assertEqual(len(client.get('/api/recordings').json),2)
         self.assertEqual(client.post('/api/users',json={'username':'hacker'},headers={'X-CSRF-Token':csrf}).status_code,403)

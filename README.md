@@ -248,7 +248,7 @@ When motion is active, the app requests a JPEG from the camera's snapshot endpoi
 
 Files are stored under `recordings/timelapse/<camera UUID>/<server-local YYYY-MM-DD>/`, with JPEGs, thumbnails and metadata. Per-camera age and total storage limits include thumbnails and metadata, and delete the oldest photos first without touching MP4 recordings or another camera's photos. Retention runs while that camera is enabled, even if new photo capture is off. Disabling/deleting the camera preserves its archive but stops applying its automatic retention, as with video archives. Back up this subtree with the recordings volume; photos are not encrypted.
 
-Open **Motion photos** to filter by camera and browser-local date, browse thumbnails, open full images, move between images and download JPEGs. Load more fetches the next page (100 photos). Archive permissions match Playback: administrators/full users see all, limited users see assigned cameras, and recordings-only users can browse all or assigned camera photos but cannot watch live video.
+Open **Motion photos** to filter by camera and browser-local date, browse thumbnails, open full images, move between images and download JPEGs. Load more fetches the next page (100 photos). Motion Photos uses the same archive permissions as Playback. In **Users**, set live camera access and **Playback and Motion Photos** separately. For example, select two cameras under Live and grant archive access to just one of them. New non-administrator accounts have no archive access until it is granted. Existing accounts retain their current permissions at upgrade.
 
 Additional checks (real FFmpeg and optional Playwright/Chromium):
 

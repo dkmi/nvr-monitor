@@ -66,7 +66,7 @@ class PhotoTests(unittest.TestCase):
   self.assertEqual(admin.get('/api/recordings').json,[])
   self.assertEqual(app.test_client().get('/api/timelapse').status_code,401);self.assertEqual(app.test_client().get(endpoint(metas[0])).status_code,401)
   for role in ('limited','playback','full'):
-   store.save_user({'username':'photo-'+role,'password':'synthetic-photo-password','role':role,'cameras':[cams[0]['id']]});client=app.test_client();client.post('/api/login',json={'username':'photo-'+role,'password':'synthetic-photo-password'})
+   store.save_user({'username':'photo-'+role,'password':'synthetic-photo-password','role':role,'cameras':[cams[0]['id']],'recording_cameras':[cams[0]['id']],'all_cameras':role=='full'});client=app.test_client();client.post('/api/login',json={'username':'photo-'+role,'password':'synthetic-photo-password'})
    photos=client.get('/api/timelapse',query_string=params).json['photos'];self.assertTrue(photos)
    dashboard=client.get('/api/timelapse/dashboard').json
    self.assertEqual({tile['id']:tile['preview']['id'] for tile in dashboard},

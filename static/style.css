@@ -39,3 +39,6 @@ aside nav{flex-direction:column;gap:6px}aside nav button{width:100%;text-align:l
 #catalogSelected{display:grid;gap:4px;margin-bottom:12px}
 
 .popular-stream-info{grid-column:1/-1;margin:0;overflow-wrap:anywhere}
+
+.donation-addresses dt { font-weight: 600; }
+.donation-addresses dd { margin: .25rem 0 .75rem; overflow-wrap: anywhere; }
