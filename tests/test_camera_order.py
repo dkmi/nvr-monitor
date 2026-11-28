@@ -10,7 +10,7 @@ class CameraOrderTests(unittest.TestCase):
   self.addCleanup(self.tmp.cleanup)
   r=Path(self.tmp.name);self.app=create_app(r/'data',r/'records',r/'cache',False)
   self.addCleanup(self.app.extensions['store'].close)
-  self.client=self.app.test_client();login=self.client.post('/api/setup',json={'username':'order-admin','password':'synthetic-order-password'});self.csrf=login.json['csrf'];self.store=self.app.extensions['store']
+  self.client=self.app.test_client();login=self.client.post('/api/setup',json={'token': (r / 'data/setup-token').read_text().strip(), 'username':'order-admin','password':'synthetic-order-password'});self.csrf=login.json['csrf'];self.store=self.app.extensions['store']
   self.cameras=[validate_camera({'name':str(i),'host':'192.0.2.'+str(i+1),'username':'camera-user','password':'synthetic-camera-password','enabled':i!=1,'motion':True,'timelapse':True,'timelapse_interval':17,'prebuffer':9}) for i in range(3)];self.store.put('cameras',self.cameras)
  def post(self,ids):return self.client.post('/api/cameras/order',json={'ids':ids},headers={'X-CSRF-Token':self.csrf})
  def test_edit_keeps_position_and_new_camera_appends(self):

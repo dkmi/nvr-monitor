@@ -15,7 +15,7 @@ class UpdateTests(unittest.TestCase):
   self.app=create_app(self.root/'data',self.root/'recordings',self.root/'cache',start_engine=False)
   self.addCleanup(self.app.extensions['store'].close)
   self.c=self.app.test_client()
-  self.c.post('/api/setup',json={'username':'admin','password':'synthetic-test-password'});self.csrf=self.c.get('/api/state').json['csrf']
+  self.c.post('/api/setup',json={'token': (self.root / 'data/setup-token').read_text().strip(), 'username':'admin','password':'synthetic-test-password'});self.csrf=self.c.get('/api/state').json['csrf']
  def test_admin_only_and_csrf(self):
   self.assertEqual(self.c.post('/api/updates',json={'tag':'v9.0.0'}).status_code,403)
   store=self.app.extensions['store'];store.save_user({'username':'viewer','password':'synthetic-test-password','role':'full'})

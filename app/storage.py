@@ -132,7 +132,7 @@ class Store:
         row.pop('password_hash')
         return row
 
-    def save_user(self,value,first=False):
+    def save_user(self,value,first=False,expected_version=None):
         import uuid
         with self.lock, self.db:
             self.db.execute('BEGIN IMMEDIATE')
@@ -140,6 +140,8 @@ class Store:
             username=self.normalize_username(value.get('username',''))
             user_id=str(uuid.UUID(value['id'])) if value.get('id') else str(uuid.uuid4())
             old=self.user(user_id=user_id,private=True)
+            if expected_version is not None and (not old or old['version'] != expected_version):
+                raise ValueError('Account changed; sign in again')
             if value.get('id') and not old:raise ValueError('Unknown user')
             role='admin' if first else value.get('role','limited')
             if role not in ('admin','full','limited','playback'):raise ValueError('Invalid role')

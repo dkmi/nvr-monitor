@@ -32,7 +32,7 @@ except (OSError,subprocess.SubprocessError):pass
 Path('app/build.json').write_text(json.dumps({'revision':revision}))
 REVISION
 docker compose up -d --build
-echo 'Open http://SERVER_IP:PORT and create the first administrator account.'
+echo 'For first-time setup, read the one-time code with sudo cat data/setup-token, then enter it at http://SERVER_IP:PORT.'
 
 if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
   sh deployment/install-updater.sh "$PWD"

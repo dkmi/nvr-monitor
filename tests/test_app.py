@@ -1,5 +1,6 @@
 import json, os, tempfile, unittest, uuid
 from pathlib import Path
+from unittest.mock import patch
 from app.storage import Store, atomic
 from app.engine import validate_camera, detect, WIDTH, HEIGHT
 from app.server import create_app
@@ -14,11 +15,11 @@ class AppTests(unittest.TestCase):
         self.client=self.app.test_client();self.csrf=''
     def post(self,path,value):return self.client.post(path,json=value,headers={'X-CSRF-Token':self.csrf})
     def setup(self):
-        r=self.post('/api/setup',{'username':'admin','password':'test-master-password-2026'});self.assertEqual(r.status_code,200);self.csrf=r.json['csrf']
+        r=self.post('/api/setup',{'token': (self.root / 'data/setup-token').read_text().strip(), 'username':'admin','password':'test-master-password-2026'});self.assertEqual(r.status_code,200);self.csrf=r.json['csrf']
     def camera(self):return {'name':'Вход','host':'192.0.2.20','username':'admin','password':'test-secret','motion':True,'onvif_username':'camera-events','onvif_password':'test-onvif-secret','onvif_use_camera_credentials':False}
     def test_auth_csrf_and_encryption(self):
         self.assertEqual(self.client.get('/api/cameras').status_code,401)
-        self.assertEqual(self.post('/api/setup',{'username':'!','password':'a'*16}).status_code,400)
+        self.assertEqual(self.post('/api/setup',{'token': (self.root / 'data/setup-token').read_text().strip(), 'username':'!','password':'a'*16}).status_code,400)
         self.setup();self.assertFalse((self.root/'data/setup-token').exists())
         self.assertEqual(self.client.post('/api/cameras',json=self.camera()).status_code,403)
         r=self.post('/api/cameras',self.camera());self.assertEqual(r.status_code,200)
@@ -32,6 +33,44 @@ class AppTests(unittest.TestCase):
         r=self.post('/api/password',{'old':'test-master-password-2026','password':'new-password-2026'});self.assertEqual(r.status_code,200);self.csrf=r.json['csrf']
         self.assertEqual(second.get('/api/cameras').status_code,401);self.assertEqual(second.post('/api/login',json={'username':'admin','password':'test-master-password-2026'}).status_code,401)
         self.assertEqual(second.post('/api/login',json={'username':'admin','password':'new-password-2026'}).status_code,200)
+    def test_setup_requires_local_code(self):
+        code = self.root / 'data/setup-token'
+        self.assertEqual(code.stat().st_mode & 0o777, 0o600)
+        account = {'username': 'owner', 'password': 'synthetic-owner-password'}
+        for fields in ({}, {'token': 'incorrect'}):
+            self.assertEqual(self.post('/api/setup', {**account, **fields}).status_code, 403)
+        self.assertFalse(self.client.get('/api/state').json['configured'])
+        self.setup()
+        self.assertFalse(code.exists())
+
+    def test_rate_limit_expires_after_one_minute(self):
+        with patch('app.server.time.monotonic') as clock:
+            clock.return_value = 100
+            for _ in range(8):
+                self.assertEqual(self.post('/api/recovery/request', {}).status_code, 202)
+            self.assertEqual(self.post('/api/recovery/request', {}).status_code, 429)
+            clock.return_value = 160
+            self.assertEqual(self.post('/api/recovery/request', {}).status_code, 202)
+
+    def test_secure_login_origin_and_cookie(self):
+        self.setup()
+        account = {'username': 'admin', 'password': 'test-master-password-2026'}
+        def login(origin):
+            return self.client.post('/api/login', json=account, base_url='https://localhost',
+                                    headers={'Origin': origin})
+        self.assertEqual(login('http://localhost').status_code, 403)
+        response = login('https://localhost')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('; Secure', response.headers['Set-Cookie'])
+
+    def test_stale_account_cannot_overwrite_changed_permissions(self):
+        store = self.app.extensions['store']
+        user = store.save_user({'username': 'viewer', 'role': 'full', 'password': 'synthetic-viewer-password'})
+        store.save_user({**user, 'role': 'limited'})
+        with self.assertRaises(ValueError):
+            store.save_user({**user, 'password': 'another-viewer-password'}, expected_version=user['version'])
+        self.assertEqual(store.user(user_id=user['id'])['role'], 'limited')
+
     def test_tamper_detection_unicode(self):
         store=self.app.extensions['store'];blob=store.seal({'password':'Ар0м@ пример'});self.assertEqual(store.unseal(blob)['password'],'Ар0м@ пример')
         altered=bytearray(blob);altered[-1]^=1

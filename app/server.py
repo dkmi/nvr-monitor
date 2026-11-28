@@ -1,13 +1,12 @@
 import hmac, json, math, re, os, secrets, signal, threading, time, uuid
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 import logging
 from smtplib import SMTPException
 from pathlib import Path
-from urllib.parse import urlsplit
 from flask import Flask, request, jsonify, send_file, abort, make_response, g
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
-from .storage import Store, atomic
+from .storage import Store
 from .engine import Engine, validate_camera
 from .updates import Updates
 from .version import VERSION
@@ -29,9 +28,18 @@ def create_app(data=None, recordings=None, cache=None, start_engine=True):
     store=Store(data);engine=Engine(cache,recordings,os.getenv('FFMPEG','ffmpeg'),os.getenv('FFPROBE','ffprobe'))
     updates=Updates(os.getenv('UPDATES_DIR','/updates'))
     recovery=Recovery(store)
-    sessions={};auth_lock=threading.RLock();write_lock=threading.Lock();attempts=defaultdict(deque)
+    sessions={};auth_lock=threading.RLock();write_lock=threading.Lock();attempts=OrderedDict()
     setup_file=data/'setup-token'
-    if store.users():setup_file.unlink(missing_ok=True)
+    if store.users():
+        setup_file.unlink(missing_ok=True)
+    else:
+        try:
+            fd = os.open(setup_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass  # Keep the local operator's code across restarts.
+        else:
+            with os.fdopen(fd, 'w') as handle:
+                handle.write(secrets.token_urlsafe(32) + '\n')
     app.extensions.update(store=store,engine=engine,sessions=sessions)
     def sync_cameras(cameras):
         engine.sync([{key: value for key, value in camera.items() if key != 'live_delay'}
@@ -58,7 +66,7 @@ def create_app(data=None, recordings=None, cache=None, start_engine=True):
                 if sessions[key]['expires']<time.time():del sessions[key]
             sessions[token]={'expires':time.time()+12*3600,'csrf':csrf,'user_id':user['id'],'version':user['version']}
         response=jsonify(ok=True,csrf=csrf,user=user)
-        response.set_cookie('dm_session',token,max_age=43200,httponly=True,samesite='Strict',secure=os.getenv('COOKIE_SECURE','false').lower()=='true')
+        response.set_cookie('dm_session',token,max_age=43200,httponly=True,samesite='Strict',secure=request.is_secure or os.getenv('COOKIE_SECURE','false').lower()=='true')
         return response
 
     def admin_only():
@@ -74,7 +82,8 @@ def create_app(data=None, recordings=None, cache=None, start_engine=True):
         if request.method not in ('GET','HEAD','OPTIONS'):
             if not request.is_json:abort(415)
             origin=request.headers.get('Origin')
-            if origin and urlsplit(origin).netloc!=request.host:abort(403)
+            if origin and origin != request.host_url.rstrip('/'):
+                abort(403)
             if request.path not in PUBLIC_API:
                 _,row=session()
                 if not row:abort(401)
@@ -118,16 +127,27 @@ def create_app(data=None, recordings=None, cache=None, start_engine=True):
     def rate_limit(scope='login'):
         bucket=(scope,request.remote_addr)
         with auth_lock:
-            q=attempts[bucket];now=time.monotonic()
-            while q and q[0]<now-60:q.popleft()
+            now = time.monotonic()
+            # Buckets are ordered by the time of their last accepted request.
+            while attempts and next(iter(attempts.values()))[-1] <= now - 60:
+                attempts.popitem(last=False)
+            if bucket not in attempts and len(attempts) >= 16384:
+                abort(429)
+            q = attempts.setdefault(bucket, deque())
+            while q and q[0]<=now-60:q.popleft()
             if len(q)>=8:abort(429)
             q.append(now)
+            attempts.move_to_end(bucket)
 
     @app.post('/api/setup')
     def setup():
         rate_limit();value=request.get_json()
         with write_lock:
             if store.users():abort(409)
+            token = value.get('token') if isinstance(value, dict) else None
+            expected = setup_file.read_bytes().strip()
+            if not expected or not isinstance(token, str) or not hmac.compare_digest(token.encode(), expected):
+                abort(403)
             user=store.save_user(value,first=True);setup_file.unlink(missing_ok=True)
         return new_session(user)
 
@@ -150,7 +170,7 @@ def create_app(data=None, recordings=None, cache=None, start_engine=True):
         with write_lock:
             current=g.user
             if not store.check_user(current['username'],value.get('old','')):abort(403)
-            updated=store.save_user({**current,'password':value.get('password','')})
+            updated=store.save_user({**current,'password':value.get('password','')}, expected_version=current['version'])
         return new_session(updated)
 
     def recovery_input():

@@ -14,7 +14,7 @@ class ViewingTests(unittest.TestCase):
         self.store = app.extensions['store']
         self.addCleanup(self.store.close)
         self.client = app.test_client()
-        response = self.client.post('/api/setup', json={'username': 'owner', 'password': 'owner-password-2026'})
+        response = self.client.post('/api/setup', json={'token': (root / 'data/setup-token').read_text().strip(), 'username': 'owner', 'password': 'owner-password-2026'})
         self.headers = {'X-CSRF-Token': response.json['csrf']}
         self.camera = {'host': '192.0.2.20', 'enabled': False}
 

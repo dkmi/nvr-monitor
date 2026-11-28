@@ -11,7 +11,7 @@ class PermissionsTest(unittest.TestCase):
         self.root=Path(self.tmp.name);self.app=create_app(self.root/'data',self.root/'records',self.root/'cache',False)
         self.addCleanup(self.app.extensions['store'].close)
         self.admin=self.app.test_client()
-        r=self.admin.post('/api/setup',json={'username':'owner','password':'owner-password-2026'});self.csrf=r.json['csrf'];self.ids=[]
+        r=self.admin.post('/api/setup',json={'token': (self.root / 'data/setup-token').read_text().strip(), 'username':'owner','password':'owner-password-2026'});self.csrf=r.json['csrf'];self.ids=[]
         for host in ('10.0.0.1','10.0.0.2'):
             r=self.admin.post('/api/cameras',json={'host':host,'username':'camera-user','password':'secret-camera-password'},headers={'X-CSRF-Token':self.csrf});self.ids.append(r.json['id'])
         self.clips=[]

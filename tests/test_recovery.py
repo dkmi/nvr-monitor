@@ -28,7 +28,7 @@ class RecoveryTests(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.admin = self.app.test_client()
         self.public = self.app.test_client()
-        session = self.admin.post('/api/setup', json={'username': 'owner', 'password': PASSWORD}).json
+        session = self.admin.post('/api/setup', json={'token': (self.root / 'data/setup-token').read_text().strip(), 'username': 'owner', 'password': PASSWORD}).json
         self.csrf = {'X-CSRF-Token': session['csrf']}
         self.user = session['user']
 

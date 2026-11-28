@@ -58,7 +58,7 @@ cd nvr-monitor
 sudo ./install.sh
 ```
 
-The installer selects an available port between 8095 and 8195 and writes it to `.env`. Open `http://SERVER_IP:PORT` and create your administrator username and password (at least 12 characters). **There are no bundled accounts, camera settings, recordings or database.** A new database and encryption key are created locally at first startup. Complete initial setup on a trusted network before exposing the service.
+The installer selects an available port between 8095 and 8195 and writes it to `.env`. For the first login, run `sudo cat data/setup-token` in the installation directory. Enter the one-time code at `http://SERVER_IP:PORT` and create your administrator username and password (at least 12 characters). **There are no bundled accounts, camera settings, recordings or database.** A new database and encryption key are created locally at first startup. Complete initial setup on a trusted network before exposing the service.
 
 To choose a port manually:
 
