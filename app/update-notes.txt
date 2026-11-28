@@ -1,3 +1,12 @@
+Commit cdd4328 · Camera access permissions
 - Administrators can grant live viewing and access to Playback and Motion Photos separately for each camera.
-- A user can watch two cameras live and view recordings and motion photos from only one of them. The same permissions apply to direct links and downloads.
 - New non-administrator accounts receive archive access only when it is granted. Existing accounts keep their current permissions when upgrading.
+
+Commit 04a491c · Update dialog
+- The update dialog shows a summary of application changes for the exact build.
+
+Commit 5f35018 · Web authentication
+- First-time setup now requires a one-time code from the server.
+- HTTPS sessions automatically use Secure cookies, and request-origin checks distinguish HTTP from HTTPS.
+- Password changes preserve concurrent account permission updates.
+- Login and recovery rate limits release expired entries and bound memory use.
