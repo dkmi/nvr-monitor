@@ -13,6 +13,8 @@ Open **Add camera** in the demo to try **Most used cameras**, the manufacturer s
 - [Help: cameras, users, and password recovery](https://nvr.unix-bg.org/help/)
 - [Useful: example Traefik and Let's Encrypt configuration](https://nvr.unix-bg.org/useful/#traefik)
 
+Contact: [dimitar@unix-bg.org](mailto:dimitar@unix-bg.org)
+
 ## Features
 
 - Multi-camera grid, expanded camera view and audio toggle.
