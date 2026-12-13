@@ -242,6 +242,12 @@ sudo ./install.sh
 
 Commit or back up local tracked-file changes before switching checkouts. For an archive installation, replace the application source with the updated archive without overwriting runtime directories, `.env` or the local Compose configuration, then run `sudo ./install.sh`. The installer refreshes the root-owned helper; installing only the web image leaves an older host helper unable to apply same-version updates.
 
+### Manual update after GitHub HTTP 429
+
+1. Download and extract the [v1.4.0 source ZIP with the update fix](https://github.com/dkmi/nvr-monitor/archive/1b9da24705182ff59c77ba4d3cc5f0ecbea5457a.zip).
+2. Back up the existing installation. Copy the application source into the existing installation directory. Preserve `data/`, `recordings/`, `cache/`, `updates/`, `.env` and your local Compose configuration.
+3. Run `sudo ./install.sh` from the existing installation directory. It rebuilds the app and refreshes the system updater. Reopen NVR Monitor and check for updates.
+
 ## Motion photos / timelapse archive
 
 In camera settings, enable **Save photos during motion** and choose an interval (2–3600 seconds, default 10), retention age (default 30 days) and storage limit (default 1024 MB) for that camera. This is independent of **MP4 motion recording**: either or both can be enabled. Existing camera settings are preserved and photos are disabled by default. The selected ONVIF/RTSP detector is shared between the two features, including software fallback; no second motion detector is created.
