@@ -99,6 +99,8 @@ class Store:
                 columns = {column[1] for column in self.db.execute('PRAGMA table_info(users)')}
                 if 'recording_cameras' not in columns:
                     self.db.execute('ALTER TABLE users ADD COLUMN recording_cameras TEXT')
+                if 'can_ptz' not in columns:
+                    self.db.execute('ALTER TABLE users ADD COLUMN can_ptz INTEGER NOT NULL DEFAULT 0')
             legacy=self.get('auth')
             if legacy and not self.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
                 import uuid
@@ -107,11 +109,12 @@ class Store:
 
     def user(self,user_id=None,username=None,private=False):
         with self.lock:
-            row=self.db.execute('SELECT id,username,salt,password_hash,role,all_cameras,enabled,version,recording_cameras FROM users WHERE '+('id=?' if user_id else 'username=?'),(user_id or self.normalize_username(username),)).fetchone()
+            row=self.db.execute('SELECT id,username,salt,password_hash,role,all_cameras,enabled,version,recording_cameras,can_ptz FROM users WHERE '+('id=?' if user_id else 'username=?'),(user_id or self.normalize_username(username),)).fetchone()
             if not row:return None
-            out=dict(zip(('id','username','salt','password_hash','role','all_cameras','enabled','version','recording_cameras'),row))
+            out=dict(zip(('id','username','salt','password_hash','role','all_cameras','enabled','version','recording_cameras','can_ptz'),row))
             out['all_cameras']=bool(out['all_cameras']);out['enabled']=bool(out['enabled'])
             out['cameras']=[r[0] for r in self.db.execute('SELECT camera_id FROM user_cameras WHERE user_id=?',(out['id'],)).fetchall()]
+            out['can_ptz'] = bool(out['can_ptz'])
             recordings = out['recording_cameras']
             out['recording_cameras'] = (json.loads(recordings) if recordings is not None
                                         else list(out['cameras']))
@@ -155,6 +158,7 @@ class Store:
             if role not in ('admin','full','limited','playback'):raise ValueError('Invalid role')
             enabled=bool(value.get('enabled',True));all_cameras=role == 'admin' or bool(value.get('all_cameras', False))
             cameras=sorted(set(str(uuid.UUID(c)) for c in value.get('cameras',[])))
+            can_ptz = role != 'playback' and value.get('can_ptz', old['can_ptz'] if old else False) is True
             if 'recording_cameras' in value:
                 recordings = sorted({str(uuid.UUID(c)) for c in value['recording_cameras']})
             elif role == 'playback':
@@ -170,7 +174,7 @@ class Store:
                 salt,hashed=password_record(password)
             version=old['version']+1 if old else 1
             try:
-                self.db.execute('INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET username=excluded.username,salt=excluded.salt,password_hash=excluded.password_hash,role=excluded.role,all_cameras=excluded.all_cameras,enabled=excluded.enabled,version=excluded.version,recording_cameras=excluded.recording_cameras',(user_id,username,salt,hashed,role,int(all_cameras),int(enabled),version,json.dumps(recordings)))
+                self.db.execute('INSERT INTO users(id,username,salt,password_hash,role,all_cameras,enabled,version,recording_cameras,can_ptz) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET username=excluded.username,salt=excluded.salt,password_hash=excluded.password_hash,role=excluded.role,all_cameras=excluded.all_cameras,enabled=excluded.enabled,version=excluded.version,recording_cameras=excluded.recording_cameras,can_ptz=excluded.can_ptz',(user_id,username,salt,hashed,role,int(all_cameras),int(enabled),version,json.dumps(recordings),int(can_ptz)))
                 self.db.execute('DELETE FROM user_cameras WHERE user_id=?',(user_id,))
                 self.db.executemany('INSERT INTO user_cameras VALUES (?,?)',[(user_id,c) for c in cameras])
                 if old and (password is not None or not enabled):

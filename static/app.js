@@ -43,7 +43,62 @@ async function loadCameras(rebuild=false){const next=await api('/api/cameras');i
  photoSelect.value=[...photoSelect.options].some(option=>option.value===photoPrevious)?photoPrevious:'dashboard';
  if(mode==='photos'&&photoSelect.value!==photoPrevious)loadPhotos().catch(e=>toast(e.message));}
 function renderCameraList(){$('cameraList').replaceChildren();cameras.forEach(c=>{const row=node('div','cameraRow');row.dataset.id=c.id;if(me?.role==='admin'){row.append(cameraDragHandle(c.id));cameraDropTarget(row,c.id);}row.append(node('b','',c.name),node('small',c.status==='recording'?'recording':'',`${c.host?c.host+' · ':''}${t(c.status)}${detectionLabel(c)?' · '+detectionLabel(c):''}${videoLabel(c)?' · '+videoLabel(c):''}`));row.onclick=()=>{if(me?.role==='admin')editCamera(c);else if(me?.role==='playback'){$('playCamera').value=c.id;loadClips().catch(e=>toast(e.message));}};$('cameraList').append(row);});$('summary').textContent=`${cameras.length} ${t('cameraCount')}`;}
-function renderGrid(){players.forEach(p=>p.destroy());players.clear();$('grid').replaceChildren();const liveCameras=cameras.filter(c=>c.can_live!==false);$('empty').hidden=liveCameras.length>0;for(const c of liveCameras){const tile=node('article','tile');tile.dataset.id=c.id;tile.setAttribute('role','listitem');if(me?.role==='admin')cameraDropTarget(tile,c.id);const video=node('video');video.autoplay=true;video.playsInline=true;video.controls=true;video.muted=true;video.ondblclick=()=>tile.classList.toggle('expanded');const status=node('span','liveStatus',t(c.status));const bar=node('div','tilebar');if(me?.role==='admin')bar.append(cameraDragHandle(c.id));bar.append(node('div','tileName',c.name));const buttons=node('div');const sound=node('button','sound',t('soundOn'));sound.onclick=()=>{video.muted=!video.muted;sound.textContent=t(video.muted?'soundOn':'soundOff');if(!video.muted)video.play().catch(()=>{});};const expand=node('button','', '⛶');expand.title=t('expand');expand.onclick=()=>tile.classList.toggle('expanded');const settings=node('button','','⚙');settings.title=t('settings');settings.onclick=()=>editCamera(c);buttons.append(sound,expand);if(me?.role==='admin')buttons.append(settings);bar.append(buttons);tile.append(video,status,bar);$('grid').append(tile);if(c.enabled)players.set(c.id,attach(video,c.id,c.live_delay));}syncCameraPositions();}
+dict.en.ptzPermission = 'Allow PTZ on cameras available in Live';
+dict.bg.ptzPermission = 'Разреши PTZ за камерите, достъпни на живо';
+const ptzLabels = {
+ en: {left:'Left', right:'Right', up:'Up', down:'Down', zoom_in:'Zoom in', zoom_out:'Zoom out', preset:'Go to preset', save:'Save position'},
+ bg: {left:'Наляво', right:'Надясно', up:'Нагоре', down:'Надолу', zoom_in:'Приближи', zoom_out:'Отдалечи', preset:'Към позиция', save:'Запази позицията'}
+};
+async function addPTZControls(camera, tile) {
+ const endpoint = '/api/cameras/' + camera.id + '/ptz';
+ let capabilities;
+ try { capabilities = await api(endpoint); } catch { return; }
+ if (!tile.isConnected || !(me?.role==='admin'||me?.can_ptz) || (!capabilities.moves.length && !capabilities.presets?.length && !capabilities.can_save)) return;
+ const controls = node('div', 'ptz-controls');
+ const labels = ptzLabels[lang];
+ async function operate(value) {
+  const inputs = controls.querySelectorAll('button, select');
+  inputs.forEach(input=>input.disabled=true);
+  try {
+   const result = await api(endpoint, value);
+   if (value.save_preset && result.presets) renderPresets(result.presets);
+  } catch(error) { toast(error.message); }
+  finally { inputs.forEach(input=>input.disabled=false); }
+ }
+ for (const move of capabilities.moves) {
+  const button = node('button', '', labels[move]);
+  button.onclick = ()=>operate({move});
+  controls.append(button);
+ }
+ const select = node('select');
+ select.setAttribute('aria-label', labels.preset);
+ function renderPresets(presets) {
+  select.replaceChildren(new Option(labels.preset, ''));
+  presets.forEach(preset=>select.add(new Option(preset.name, preset.token)));
+  select.hidden = !presets.length;
+ }
+ renderPresets(capabilities.presets || []);
+ select.onchange = ()=>{
+  const preset = select.value;
+  select.value = '';
+  if (preset) operate({preset});
+ };
+ controls.append(select);
+ if (capabilities.can_save) {
+  const name = node('input');
+  name.placeholder = labels.save;
+  name.setAttribute('aria-label', labels.save);
+  name.maxLength = 64;
+  const save = node('button', '', labels.save);
+  save.onclick = ()=>{
+   const value = name.value.trim();
+   if (value) operate({save_preset:value});
+  };
+  controls.append(name,save);
+ }
+ tile.append(controls);
+}
+function renderGrid(){players.forEach(p=>p.destroy());players.clear();$('grid').replaceChildren();const liveCameras=cameras.filter(c=>c.can_live!==false);$('empty').hidden=liveCameras.length>0;for(const c of liveCameras){const tile=node('article','tile');tile.dataset.id=c.id;tile.setAttribute('role','listitem');if(me?.role==='admin')cameraDropTarget(tile,c.id);const video=node('video');video.autoplay=true;video.playsInline=true;video.controls=true;video.muted=true;video.ondblclick=()=>tile.classList.toggle('expanded');const status=node('span','liveStatus',t(c.status));const bar=node('div','tilebar');if(me?.role==='admin')bar.append(cameraDragHandle(c.id));bar.append(node('div','tileName',c.name));const buttons=node('div');const sound=node('button','sound',t('soundOn'));sound.onclick=()=>{video.muted=!video.muted;sound.textContent=t(video.muted?'soundOn':'soundOff');if(!video.muted)video.play().catch(()=>{});};const expand=node('button','', '⛶');expand.title=t('expand');expand.onclick=()=>tile.classList.toggle('expanded');const settings=node('button','','⚙');settings.title=t('settings');settings.onclick=()=>editCamera(c);buttons.append(sound,expand);if(me?.role==='admin')buttons.append(settings);bar.append(buttons);tile.append(video,status,bar);$('grid').append(tile);if(c.enabled&&(me?.role==='admin'||me?.can_ptz))addPTZControls(c,tile);if(c.enabled)players.set(c.id,attach(video,c.id,c.live_delay));}syncCameraPositions();}
 function updateTileLabels(){document.querySelectorAll('.tile').forEach(tile=>{const c=cameras.find(c=>c.id===tile.dataset.id);if(c){tile.querySelector('.liveStatus').textContent=t(c.enabled&&tile.querySelector('video').readyState<2&&c.status!=='offline'?'buffering':c.status)+(detectionLabel(c)?' · '+detectionLabel(c):'')+(videoLabel(c)?' · '+videoLabel(c):'');tile.querySelector('.liveStatus').classList.toggle('recording',c.status==='recording');tile.querySelector('.sound').textContent=t(tile.querySelector('video').muted?'soundOn':'soundOff');}});}
 function switchMode(value){if(value==='live'&&me?.role==='playback')value='playback';mode=value;for(const [name,view,tab]of [['live','liveView','liveTab'],['playback','playView','playTab'],['photos','photosView','photosTab']]){$(view).hidden=mode!==name;$(tab).classList.toggle('active',mode===name);}$('viewTitle').textContent=t(mode==='photos'?'photos':mode==='live'?'live':'playback');if(mode!=='playback'){playbackRequest++;$('playCameraTiles').replaceChildren();}if(mode!=='live'){players.forEach(p=>p.destroy());players.clear();$('playPlayer').pause();if(mode==='playback')loadClips().catch(e=>toast(e.message));else loadPhotos().catch(e=>toast(e.message));}else{$('playPlayer').pause();renderGrid();}}
 $('liveTab').onclick=()=>switchMode('live');$('playTab').onclick=()=>switchMode('playback');$('photosTab').onclick=()=>switchMode('photos');$('layout').onchange=()=>{$('grid').style.gridTemplateColumns=`repeat(${$('layout').value}, minmax(0,1fr))`;};
@@ -372,7 +427,7 @@ const today=new Date();$('playDate').value=`${today.getFullYear()}-${String(toda
 function applyPermissions(){const admin=me?.role==='admin';$('addCamera').hidden=!admin;$('emptyAdd').hidden=!admin;$('manageUsers').hidden=!admin;$('manageSMTP').hidden=!admin;$('manageUpdates').hidden=!admin;$('cameraOrderHint').hidden=!admin;renderUpdateNotice();$('liveTab').hidden=me?.role==='playback';$('signedInAs').textContent=me?me.username:'';}
 const userForm=$('userForm'),uf=name=>userForm.elements.namedItem(name);
 function renderUsers(){$('userList').replaceChildren();users.forEach(u=>{const button=node('button','clip',`${u.username} · ${t({admin:'roleAdmin',full:'roleFull',limited:'roleLimited',playback:'rolePlayback'}[u.role])}${u.enabled?'':' · ⏸'}`);button.onclick=()=>editUser(u);$('userList').append(button);});}
-function editUser(user=null){userForm.reset();uf('id').value=user?.id||'';uf('username').value=user?.username||'';uf('password').required=!user;uf('password').placeholder=user?t('leavePassword'):'';uf('role').value=user?.role||'limited';uf('enabled').checked=user?.enabled??true;uf('all_cameras').checked=user?.role!=='admin'&&Boolean(user?.all_cameras);$('userError').textContent='';$('deleteUser').hidden=!user||user.id===me.id;renderCameraGrants('userCameras','live',user?.cameras);
+function editUser(user=null){userForm.reset();uf('id').value=user?.id||'';uf('username').value=user?.username||'';uf('password').required=!user;uf('password').placeholder=user?t('leavePassword'):'';uf('role').value=user?.role||'limited';uf('enabled').checked=user?.enabled??true;uf('can_ptz').checked=user?.can_ptz??false;uf('all_cameras').checked=user?.role!=='admin'&&Boolean(user?.all_cameras);$('userError').textContent='';$('deleteUser').hidden=!user||user.id===me.id;renderCameraGrants('userCameras','live',user?.cameras);
 renderCameraGrants('userRecordingCameras','recordingAccess',user?.recording_cameras);
 roleChanged();}
 function renderCameraGrants(id,title,grants=[]){
@@ -392,12 +447,13 @@ Object.assign(dict.bg,{recordingAccess:'Записи и снимки от дви
 function roleChanged(){
  const role=uf('role').value;
  uf('all_cameras').closest('label').hidden=role==='admin';
+ uf('can_ptz').closest('label').hidden=role==='admin'||role==='playback';
  $('userCameras').hidden=role!=='limited';
  $('userRecordingCameras').hidden=role==='admin'||uf('all_cameras').checked;
 }
 uf('role').onchange=roleChanged;uf('all_cameras').onchange=roleChanged;
 $('manageUsers').onclick=async()=>{try{users=await api('/api/users');renderUsers();editUser();$('usersDialog').showModal();}catch(e){toast(e.message);}};$('closeUsers').onclick=()=>$('usersDialog').close();$('newUser').onclick=()=>editUser();
-userForm.onsubmit=async e=>{e.preventDefault();const value={username:uf('username').value,role:uf('role').value,enabled:uf('enabled').checked,all_cameras:uf('all_cameras').checked,recording_cameras:[...$('userRecordingCameras').querySelectorAll('input:checked')].map(c=>c.value),cameras:[...$('userCameras').querySelectorAll('input:checked')].map(c=>c.value)};if(uf('id').value)value.id=uf('id').value;if(uf('password').value)value.password=uf('password').value;e.submitter.disabled=true;try{const result=await api('/api/users',value);if(result.csrf){csrf=result.csrf;me=result.user;applyPermissions();if(me.role!=='admin'){$('usersDialog').close();await loadCameras(true);return;}}users=await api('/api/users');renderUsers();editUser(result.user);toast(t('userSaved'));}catch(e){$('userError').textContent=e.message;}finally{e.submitter.disabled=false;}};
+userForm.onsubmit=async e=>{e.preventDefault();const value={username:uf('username').value,role:uf('role').value,enabled:uf('enabled').checked,can_ptz:uf('can_ptz').checked,all_cameras:uf('all_cameras').checked,recording_cameras:[...$('userRecordingCameras').querySelectorAll('input:checked')].map(c=>c.value),cameras:[...$('userCameras').querySelectorAll('input:checked')].map(c=>c.value)};if(uf('id').value)value.id=uf('id').value;if(uf('password').value)value.password=uf('password').value;e.submitter.disabled=true;try{const result=await api('/api/users',value);if(result.csrf){csrf=result.csrf;me=result.user;applyPermissions();if(me.role!=='admin'){$('usersDialog').close();await loadCameras(true);return;}}users=await api('/api/users');renderUsers();editUser(result.user);toast(t('userSaved'));}catch(e){$('userError').textContent=e.message;}finally{e.submitter.disabled=false;}};
 $('deleteUser').onclick=async()=>{if(!uf('id').value||!confirm(t('deleteUserConfirm')))return;try{await api(`/api/users/${uf('id').value}/delete`,{});users=await api('/api/users');renderUsers();editUser();}catch(e){$('userError').textContent=e.message;}};
 
 function detectionLabel(c){return c.detection_mode==='onvif'?'ONVIF':c.detection_mode==='rtsp_fallback'?t('rtsp_fallback'):c.detection_mode==='onvif_connecting'?t('onvif_connecting'):c.detection_mode==='rtsp'?'RTSP':'';}

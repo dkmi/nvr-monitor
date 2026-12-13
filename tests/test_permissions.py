@@ -1,6 +1,7 @@
 import json, tempfile, unittest, uuid
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 from app.server import create_app
 from app.storage import Store, atomic
 
@@ -21,6 +22,34 @@ class PermissionsTest(unittest.TestCase):
     def add(self,role,all_cameras=False):
         r=self.admin.post('/api/users',json={'username':'test-'+role,'password':'viewer-password-2026','role':role,'all_cameras':all_cameras or role=='full','recording_cameras':[self.ids[0]],'cameras':[self.ids[0]]},headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,200,r.json)
         client=self.app.test_client();login=client.post('/api/login',json={'username':'test-'+role,'password':'viewer-password-2026'});return client,login.json['csrf'],r.json['user']
+    def test_ptz_honors_delegated_live_access_and_csrf(self):
+        path = '/api/cameras/' + self.ids[0] + '/ptz'
+        viewer, csrf, _ = self.add('full')
+        with patch('app.server.PTZClient') as client:
+            self.assertEqual(viewer.get(path).status_code, 403)
+            self.assertEqual(viewer.post(path, json={'move': 'left'}, headers={'X-CSRF-Token': csrf}).status_code, 403)
+            self.assertEqual(self.admin.post(path, json={'move': 'left'}).status_code, 403)
+            client.assert_not_called()
+            camera = client.return_value
+            camera.moves = {'left': None}
+            camera.presets.return_value = [{'token': 'home', 'name': 'Home'}]
+            camera.can_save_presets.return_value = True
+            self.assertEqual(self.admin.get(path).json['presets'], camera.presets.return_value)
+            self.assertEqual(self.admin.post(path, json={'move': 'left'},
+                                            headers={'X-CSRF-Token': self.csrf}).status_code, 200)
+            camera.move.assert_called_once_with('left')
+            self.assertEqual(self.admin.post(path, json={'preset': 'unknown'},
+                                            headers={'X-CSRF-Token': self.csrf}).status_code, 400)
+            limited, _, user = self.add('limited')
+            self.admin.post('/api/users', json={**user, 'can_ptz': True}, headers={'X-CSRF-Token': self.csrf})
+            login = limited.post('/api/login', json={'username': user['username'], 'password': 'viewer-password-2026'})
+            headers = {'X-CSRF-Token': login.json['csrf']}
+            self.assertFalse(limited.get(path).json['can_save'])
+            self.assertEqual(limited.get('/api/cameras/' + self.ids[1] + '/ptz').status_code, 403)
+            self.assertEqual(limited.post(path, json={'save_preset': 'Test'}, headers=headers).status_code, 403)
+            self.assertEqual(limited.post(path, json={'move': 'left'}, headers=headers).status_code, 200)
+            camera.operation.assert_not_called()
+
     def test_limited_cannot_read_other_media_or_admin_data(self):
         client,csrf,user=self.add('limited');cameras=client.get('/api/cameras').json;self.assertEqual([c['id'] for c in cameras],[self.ids[0]])
         for private in ('username','password','host','motion','folder'):self.assertNotIn(private,cameras[0])

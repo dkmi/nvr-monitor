@@ -109,8 +109,7 @@ class Client:
                 return parsed
         except requests.RequestException:raise OnvifError('network_error') from None
 
-    def discover(self):
-        if self.camera.get('channel',1)!=1:raise OnvifError('channel_requires_rtsp')
+    def connect(self):
         versions=['1.2','1.1'] if self.version=='auto' else [self.version];last=OnvifError('unsupported')
         for version in versions:
             try:
@@ -127,6 +126,9 @@ class Client:
                 if str(exc)=='auth_failed':raise
                 last=exc
         else:raise last
+    def discover(self):
+        if self.camera.get('channel',1)!=1:raise OnvifError('channel_requires_rtsp')
+        self.connect()
         body=element(DEV,'GetServices');body.append(element(DEV,'IncludeCapability','false'))
         try:
             services=self.call(self.device,body,DEV+'/GetServices',timeout=5)

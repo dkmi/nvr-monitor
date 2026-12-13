@@ -6,6 +6,9 @@ from pathlib import Path
 from flask import Flask, request, jsonify, send_file, abort, make_response, g
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
+from .ptz import PTZ, PTZClient
+from .onvif import OnvifError
+from contextlib import closing
 from .storage import Store
 from .engine import Engine, validate_camera
 from .updates import Updates
@@ -309,6 +312,48 @@ def create_app(data=None, recordings=None, cache=None, start_engine=True):
             out.append({**visible,'has_password':bool(c['password']) if g.user['role']=='admin' else False,'has_onvif_password':bool(c.get('onvif_password')) if g.user['role']=='admin' else False,'detection_mode':w.detection_mode if w else 'disabled','video_mode':('copy' if w.video_copy else 'transcode') if w else 'disabled','source_video':w.source_video if w else {},'onvif_status':listener.snapshot()['status'] if listener else None,'status':w.status if w else 'disabled','error':w.error if w else None,'photo_error':w.photos.error if w else None,'last_photo':w.photos.last_saved if w else None})
         return jsonify(out)
 
+    @app.route('/api/cameras/<uuid:camera_id>/ptz', methods=['GET', 'POST'])
+    def camera_ptz(camera_id):
+        admin = g.user['role'] == 'admin'
+        if not can_camera(str(camera_id), live=True) or not (admin or g.user['can_ptz']):
+            abort(403)
+        camera = next((c for c in store.cameras() if c['id'] == str(camera_id) and c['enabled']), None)
+        if camera is None:
+            abort(404)
+        if request.method == 'POST':
+            rate_limit('ptz')
+        client = PTZClient(camera)
+        with closing(client.http):
+            try:
+                client.discover()
+                if request.method == 'GET':
+                    presets = client.presets()
+                    return jsonify(moves=list(client.moves), presets=presets,
+                                   can_save=admin and presets is not None and client.can_save_presets())
+                value = request.get_json()
+                direction = value.get('move')
+                if isinstance(direction, str) and direction in client.moves:
+                    client.move(direction)
+                elif isinstance(value.get('save_preset'), str):
+                    admin_only()
+                    name = value['save_preset'].strip()
+                    if not 1 <= len(name) <= 64 or not name.isprintable() or not client.can_save_presets():
+                        abort(400)
+                    client.operation(client.endpoint, PTZ, 'SetPreset', ProfileToken=client.profile, PresetName=name)
+                    return jsonify(ok=True, presets=client.presets())
+                elif isinstance(value.get('preset'), str):
+                    token = value['preset']
+                    if not any(item['token'] == token for item in client.presets() or ()):
+                        abort(400)
+                    client.operation(client.endpoint, PTZ, 'GotoPreset', ProfileToken=client.profile, PresetToken=token)
+                else:
+                    abort(400)
+            except OnvifError:
+                if request.method == 'GET':
+                    return jsonify(moves=[], presets=None)
+                abort(502)
+        return jsonify(ok=True)
+
     @app.get('/api/cameras/<uuid:camera_id>/rtsp-url')
     def camera_rtsp_url(camera_id):
         admin_only()
@@ -457,6 +502,10 @@ def main():
     logging.basicConfig()
     os.umask(0o077)
     app = create_app()
+    from .activity import report_activity
+    activity_stop = threading.Event()
+    threading.Thread(target=report_activity, args=(activity_stop, app.extensions['store'].root),
+                     daemon=True, name='installation-activity').start()
 
     def shutdown(*_):
         # Let Waitress stop accepting requests and begin draining its workers.
@@ -480,6 +529,7 @@ def main():
             server.task_dispatcher.shutdown(timeout=float('inf'))
             server.close()
     finally:
+        activity_stop.set()
         try:
             app.extensions['engine'].close()
         finally:

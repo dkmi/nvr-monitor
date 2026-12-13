@@ -42,3 +42,6 @@ aside nav{flex-direction:column;gap:6px}aside nav button{width:100%;text-align:l
 
 .donation-addresses dt { font-weight: 600; }
 .donation-addresses dd { margin: .25rem 0 .75rem; overflow-wrap: anywhere; }
+
+.ptz-controls { display: flex; flex-wrap: wrap; gap: .35rem; padding: .5rem; }
+.ptz-controls select { max-width: 100%; }

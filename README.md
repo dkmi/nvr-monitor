@@ -276,3 +276,18 @@ If you would like to support the project, use the address on the corresponding n
 - **ETH (Ethereum)** · `0xD6Ea432f507E53BdEf7Ae4D2f5CB7a2D1b3748D1`
 - **BTC (Bitcoin)** · `bc1qkfgna57p4q8welgte5zn83ujqvnat3c6m66lv5`
 - **DOGE (Dogecoin)** · `DHjt3vNmMPJhqcwx8WXMJBxgtErFqvhMCQ`
+
+### ONVIF PTZ in Live
+
+Administrators and users with the **Allow PTZ** permission see controls on
+enabled, compatible cameras they can access in Live. Use the ONVIF port and credentials in the camera
+settings. Cameras that expose presets can recall saved positions, and cameras
+that advertise preset storage allow administrators to save the current position.
+
+### Optional anonymous activity reporting
+
+Create an empty `data/activity-opt-in` file in the installation directory to
+send a daily HTTPS HEAD request to the project website. The request has no
+body, installation ID, version, or camera data. The website receives the
+source IP as part of the connection and displays aggregate request counts.
+Remove the file to stop sending future requests.
