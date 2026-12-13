@@ -117,15 +117,26 @@ class RevisionTests(unittest.TestCase):
  def test_discovery_resolves_tag_commit(self):
   from app.updates import latest_release
   from unittest.mock import Mock
-  r=Mock();r.json.return_value={'tag_name':'v1.4.0','body':'notes'};commit=Mock();commit.json.return_value={'sha':'c'*40}
+  r=Mock();r.json.return_value={'tag_name':'v1.4.0','body':'notes'};commit=Mock();commit.json.return_value={'object':{'type':'commit','sha':'c'*40}}
   notes=Mock();notes.__enter__=Mock(return_value=notes);notes.__exit__=Mock(return_value=False)
   notes.iter_content.return_value=[b'- Application change']
   with patch('app.updates.requests.get',side_effect=[r,commit,notes]) as get:
    release=latest_release()
    self.assertEqual(release['revision'],'c'*40)
    self.assertEqual(release['notes'],'- Application change')
-   self.assertTrue(get.call_args_list[1].args[0].endswith('/commits/v1.4.0'))
+   self.assertTrue(get.call_args_list[1].args[0].endswith('/git/ref/tags/v1.4.0'))
    self.assertTrue(get.call_args_list[2].args[0].endswith('/'+'c'*40+'/app/update-notes.txt'))
+ def test_host_peels_annotated_release_tag(self):
+  from updater.host import official
+  responses = [
+   {'tag_name': 'v1.4.0'},
+   {'object': {'type': 'tag', 'sha': 'a' * 40}},
+   {'object': {'type': 'commit', 'sha': 'b' * 40}},
+  ]
+  with patch('updater.host.fetch', side_effect=map(json.dumps, responses)) as fetch:
+   self.assertEqual(official('v1.4.0'), 'b' * 40)
+   self.assertTrue(fetch.call_args_list[1].args[0].endswith('/git/ref/tags/v1.4.0'))
+   self.assertTrue(fetch.call_args_list[2].args[0].endswith('/git/tags/' + 'a' * 40))
  def test_host_rejects_installed_revision_or_changed_request(self):
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp);(root/'app').mkdir();(root/'state').mkdir();(root/'app/version.py').write_text("VERSION='1.4.0'")

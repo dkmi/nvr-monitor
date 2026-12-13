@@ -21,9 +21,18 @@ def fetch(url,limit):
 def official(tag):
     version(tag);r=json.loads(fetch(API+'/releases/latest',1024*1024))
     if r.get('tag_name')!=tag or r.get('draft') or r.get('prerelease'):raise ValueError('Not the latest stable release')
-    commit=json.loads(fetch(API+'/commits/'+tag,1024*1024))['sha']
-    if not re.fullmatch('[0-9a-f]{40}',commit):raise ValueError('Invalid commit')
-    return commit
+    target = json.loads(fetch(API + '/git/ref/tags/' + tag, 1024 * 1024))['object']
+    for depth in range(5):
+        sha = target.get('sha')
+        if not isinstance(sha, str) or not re.fullmatch('[0-9a-f]{40}', sha):
+            break
+        if target.get('type') == 'commit':
+            return sha
+        if target.get('type') != 'tag' or depth == 4:
+            break
+        target = json.loads(fetch(API + '/git/tags/' + sha, 1024 * 1024))['object']
+    raise ValueError('Invalid commit')
+
 
 def unpack(body,dest):
     total=0;count=0

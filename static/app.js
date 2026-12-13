@@ -517,7 +517,7 @@ async function refreshUpdates(check=false){
    updateRequest??={tag,previousFinish:null};
    updateStage=state;
   }else if(updateResults.includes(state)&&
-           (!updateRequest||(tag===updateRequest.tag&&finishedAt!==updateRequest.previousFinish))){
+           (updateRequest?(tag===updateRequest.tag&&finishedAt!==updateRequest.previousFinish):(!info.error&&!info.update_available))){
    updateRequest=null;
    updateStage=state;
   }else if(!info.updater_available){

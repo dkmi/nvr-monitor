@@ -14,14 +14,34 @@ def version_tuple(tag):
         raise ValueError('Invalid stable version')
     return tuple(map(int,tag.lstrip('v').split('.')))
 
+def github_json(path):
+    response = requests.get(API + path, headers={'Accept': 'application/vnd.github+json',
+                                                  'Cache-Control': 'no-cache'}, timeout=(5, 15))
+    response.raise_for_status()
+    return response.json()
+
+
+def tag_commit(tag):
+    target = github_json('/git/ref/tags/' + tag)['object']
+    for depth in range(5):
+        sha = target.get('sha')
+        if not isinstance(sha, str) or not re.fullmatch('[0-9a-f]{40}', sha):
+            break
+        if target.get('type') == 'commit':
+            return sha
+        if target.get('type') != 'tag' or depth == 4:
+            break
+        target = github_json('/git/tags/' + sha)['object']
+    raise ValueError('Invalid release commit')
+
+
 def latest_release():
-    response=requests.get(API+'/releases/latest',headers={'Accept':'application/vnd.github+json'},timeout=(5,15))
-    response.raise_for_status();r=response.json();tag=r.get('tag_name')
+    r = github_json('/releases/latest')
+    tag = r.get('tag_name')
     version_tuple(tag)
-    if r.get('draft') or r.get('prerelease'):raise ValueError('Not a stable release')
-    response=requests.get(API+'/commits/'+tag,headers={'Accept':'application/vnd.github+json','Cache-Control':'no-cache'},timeout=(5,15))
-    response.raise_for_status();revision=response.json().get('sha')
-    if not isinstance(revision,str) or not re.fullmatch('[0-9a-f]{40}',revision):raise ValueError('Invalid release commit')
+    if r.get('draft') or r.get('prerelease'):
+        raise ValueError('Not a stable release')
+    revision = tag_commit(tag)
     return {'revision':revision,'tag':tag,'url':'https://github.com/'+REPOSITORY+'/releases/tag/'+tag,'published_at':r.get('published_at'),'notes':release_notes(revision)}
 
 def release_notes(revision):
