@@ -1,3 +1,8 @@
+Commit e2c5b59 · ONVIF PTZ in Live
+- Compatible ONVIF cameras show the available pan, tilt and zoom controls in Live.
+- Recall camera presets when supported. Administrators can save the current position when the camera supports preset storage.
+- Administrators can grant PTZ access to other users for cameras they can watch live.
+
 Commit cdd4328 · Camera access permissions
 - Administrators can grant live viewing and access to Playback and Motion Photos separately for each camera.
 - New non-administrator accounts receive archive access only when it is granted. Existing accounts keep their current permissions when upgrading.
