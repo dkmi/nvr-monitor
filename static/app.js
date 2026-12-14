@@ -478,6 +478,14 @@ const updateStages=['queued','building','backing_up','installing','checking'];
 const updateResults=['succeeded','rolled_back','failed'];
 let updateInfo=null, updateRequest=null, updateStage=null, updateMessage=null, updateError=null;
 let updateRefreshing=false, updateSubmitting=false;
+let updatePollTimer;
+
+function scheduleUpdatePoll(){
+ clearTimeout(updatePollTimer);
+ if(me?.role!=='admin'||(!updateRequest&&!$('updatesDialog').open))return;
+ updatePollTimer=setTimeout(()=>refreshUpdates(),updateRequest?5000:300000);
+}
+
 
 function renderUpdateProgress(){
  const progress=$('updateProgress');
@@ -499,6 +507,7 @@ function renderUpdateProgress(){
 
 async function refreshUpdates(check=false){
  if(updateRefreshing||updateSubmitting||me?.role!=='admin')return;
+ clearTimeout(updatePollTimer);
  const user=me;
  if(check)updateError=null;
  updateRefreshing=true;
@@ -535,6 +544,7 @@ async function refreshUpdates(check=false){
  }finally{
   updateRefreshing=false;
   renderUpdateProgress();
+  scheduleUpdatePoll();
  }
 }
 
@@ -555,13 +565,11 @@ function resumeUpdate(){
 $('manageUpdates').onclick=()=>{
  if(me?.role!=='admin')return;
  $('updatesDialog').showModal();
- refreshUpdates(!updateRequest);
+ refreshUpdates(true);
 };
 $('closeUpdates').onclick=()=>$('updatesDialog').close();
 $('checkUpdates').onclick=()=>refreshUpdates(true);
-setInterval(()=>{
- if(updateRequest||$('updatesDialog').open)refreshUpdates();
-},2000);
+$('updatesDialog').addEventListener('close',scheduleUpdatePoll);
 
 $('installUpdate').onclick=async()=>{
  if(!updateInfo?.latest||updateSubmitting||updateRefreshing||updateRequest||!confirm(t('updateConfirm')))return;
@@ -585,6 +593,7 @@ $('installUpdate').onclick=async()=>{
   updateSubmitting=false;
   renderUpdateProgress();
   if(updateRequest)refreshUpdates();
+  else scheduleUpdatePoll();
  }
 };
 
