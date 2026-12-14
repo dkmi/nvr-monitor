@@ -1,3 +1,7 @@
+Commit 2d9155e · Update status refresh
+- The update dialog refreshes status every five minutes while idle and every five seconds during installation.
+- Opening the dialog or clicking Check for updates checks immediately.
+
 Commit e2c5b59 · ONVIF PTZ in Live
 - Compatible ONVIF cameras show the available pan, tilt and zoom controls in Live.
 - Recall camera presets when supported. Administrators can save the current position when the camera supports preset storage.
